@@ -18,12 +18,25 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # このリポジトリは SHA-256 形式のため、actions/checkout ではなく git clone で取得する
+      # このリポジトリは SHA-256 形式のため、actions/checkout ではなく git で取得する
       # （actions/checkout は 64 桁のコミット ID をブランチ名として扱って失敗する）
+      # 起動したコミット（GITHUB_SHA）を固定で取得し、一時的な通信エラーは 3 回まで再試行する
       - name: Checkout
         env:
           TOKEN: ${{ github.token }}
-        run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for i in 1 2 3; do
+            if git clone -q --depth 1 --no-checkout --branch "$GITHUB_REF_NAME" "$url" . \
+              && git fetch -q --depth 1 origin "$GITHUB_SHA"; then
+              break
+            fi
+            if [ "$i" -eq 3 ]; then echo "checkout failed" >&2; exit 1; fi
+            rm -rf .git
+            sleep $((i * 5))
+          done
+          git checkout -q --detach "$GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
