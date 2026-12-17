@@ -7,8 +7,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -16,7 +14,12 @@ concurrency:
 
 jobs:
   build:
+    # 公開するのは main だけ（手動実行で他のブランチが公開されるのを防ぐ）
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # configure-pages が Pages の設定を読むため（公開はできない）
     steps:
       # このリポジトリは SHA-256 形式のため、actions/checkout ではなく git で取得する
       # （actions/checkout は 64 桁のコミット ID をブランチ名として扱って失敗する）
@@ -56,6 +59,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Pages への書き込み権限はデプロイだけに与える（ビルド中の依存パッケージには渡さない）
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -1,12 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PERSONAS, RARITIES, RARITY_META, SITUATIONS, TARGETS, DIALS, type PersonaId } from "@/lib/data";
 import { dailyTopic, decodeExcuse, generateExcuse, type Excuse, type ExcuseInput } from "@/lib/engine";
 import { randomSeed } from "@/lib/rng";
 import { sfx, setMuted } from "@/lib/sound";
-import { emptyStore, loadStore, rankOf, recordPull, saveStore, type Store } from "@/lib/storage";
+import { emptyStore, loadStore, rankOf, recordPull, saveStore, STORE_KEY, type Store } from "@/lib/storage";
 import { DROP_SEC, OPEN_SEC, SPIN_SEC, type Phase } from "@/lib/timeline";
 import ResultSheet from "./ResultSheet";
 import Zukan from "./Zukan";
@@ -43,7 +43,10 @@ export default function App({ fonts }: Props) {
 
   const timers = useRef<number[]>([]);
   const pendingRef = useRef<Excuse[]>([]);
-  const topic = useMemo(() => dailyTopic(), []);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const flashTimer = useRef<number | undefined>(undefined);
+  // 日付に依存するため、静的HTMLには含めずクライアントで決める
+  const [topic, setTopic] = useState<ReturnType<typeof dailyTopic> | null>(null);
   const p = PERSONAS.find((x) => x.id === persona)!;
   const busy = phase === "spinning" || phase === "dropping" || phase === "opening";
 
@@ -52,6 +55,7 @@ export default function App({ fonts }: Props) {
     const s = loadStore();
     setStore(s);
     setMuted(s.muted);
+    setTopic(dailyTopic());
     const code = new URLSearchParams(window.location.search).get("e");
     if (code) {
       const input = decodeExcuse(code);
@@ -65,6 +69,34 @@ export default function App({ fonts }: Props) {
         else { setSituation("custom"); setCustom(input.situation); }
       }
     }
+  }, []);
+
+  // 日本時間の日付が変わったらお題を更新
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setTopic((t) => {
+        const next = dailyTopic();
+        return t && t.key === next.key ? t : next;
+      });
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // 別タブで保存された内容を取り込む
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORE_KEY) setStore(loadStore());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  /** 保存済みの最新データに変更を適用してから保存する（他タブの進捗を消さない） */
+  const updateStore = useCallback((fn: (s: Store) => Store) => {
+    const next = fn(loadStore());
+    saveStore(next);
+    setStore(next);
+    return next;
   }, []);
 
   // 待機中のひとこと
@@ -81,7 +113,8 @@ export default function App({ fonts }: Props) {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 1800);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 1800);
   }, []);
 
   const clearTimers = () => {
@@ -97,7 +130,8 @@ export default function App({ fonts }: Props) {
     setPhase("revealed");
     setHype(null);
     setFlash(main.rarity);
-    window.setTimeout(() => setFlash(null), 700);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 700);
     sfx.pop();
     sfx.fanfare(lv);
     setBubble(main.comment);
@@ -136,15 +170,15 @@ export default function App({ fonts }: Props) {
       });
       at(spin + drop + open, () => finish(list));
       if (record) {
-        setStore((s) => {
+        updateStore((s) => {
           let next = s;
-          for (const ex of list) next = recordPull(next, ex.cause.id, ex.rarity, ex.code, ex.texts.casual.split("\n")[0]);
-          saveStore(next);
+          // 履歴は新しい順に先頭へ積まれるので、10連の並び順を保つため逆順で記録する
+          for (const ex of [...list].reverse()) next = recordPull(next, ex.cause.id, ex.rarity, ex.code, ex.texts.casual.split("\n")[0]);
           return next;
         });
       }
     },
-    [finish],
+    [finish, updateStore],
   );
 
   const currentInput = useCallback(
@@ -184,6 +218,8 @@ export default function App({ fonts }: Props) {
     const input = decodeExcuse(code);
     if (!input) return;
     const ex = generateExcuse(input);
+    clearTimers();
+    setHype(null);
     setZukanOpen(false);
     setFromShare(false);
     setCurrent(ex);
@@ -194,24 +230,25 @@ export default function App({ fonts }: Props) {
   };
 
   const toggleMute = () => {
-    setStore((s) => {
-      const next = { ...s, muted: !s.muted };
-      setMuted(next.muted);
-      saveStore(next);
-      return next;
-    });
+    const next = updateStore((s) => ({ ...s, muted: !s.muted }));
+    setMuted(next.muted);
   };
 
   const useTopic = () => {
+    if (!topic) return;
     setSituation(topic.situation.id);
     setTarget(topic.target.id);
     sfx.click();
     showToast("今日のお題をセットしました");
   };
 
+  // 結果を表示している間は、その結果を出した相棒を表示する
+  const shownPersona = showResult && current ? current.input.persona : persona;
+  const shownP = PERSONAS.find((x) => x.id === shownPersona)!;
+
   const mascotTalk = () => {
     sfx.click();
-    const pool = phase === "revealed" && current ? [current.comment, ...p.idle] : p.idle;
+    const pool = phase === "revealed" && current ? [current.comment, ...shownP.idle] : shownP.idle;
     setBubble(pool[Math.floor(Math.random() * pool.length)]);
   };
 
@@ -224,7 +261,7 @@ export default function App({ fonts }: Props) {
           sheetOpen={showResult}
           phase={phase}
           rarity={current?.rarity ?? null}
-          persona={persona}
+          persona={shownPersona}
           verdict={phase === "revealed" ? current?.verdict ?? null : null}
           bubble={bubble}
           onPull={() => pull(1)}
@@ -252,10 +289,10 @@ export default function App({ fonts }: Props) {
       </header>
 
       <section className="panel" aria-label="ガチャの設定">
-        <button className="topic" onClick={useTopic}>
+        <button className="topic" onClick={useTopic} disabled={!topic}>
           <span className="topic-tag">今日のお題</span>
           <span className="topic-body">
-            {topic.target.emoji} {topic.target.label}に「{topic.situation.label}」を断る言い訳
+            {topic ? `${topic.target.emoji} ${topic.target.label}に「${topic.situation.label}」を断る言い訳` : "　"}
           </span>
           <span className="topic-go">セット →</span>
         </button>

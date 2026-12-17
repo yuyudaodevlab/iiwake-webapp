@@ -1,7 +1,7 @@
 import type { Rarity } from "./data";
 import { RARITIES } from "./data";
 
-const KEY = "iiwake:v1";
+export const STORE_KEY = "iiwake:v1";
 
 export type Store = {
   pulls: number;
@@ -23,17 +23,45 @@ export const emptyStore = (): Store => ({
 export function loadStore(): Store {
   if (typeof window === "undefined") return emptyStore();
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const raw = window.localStorage.getItem(STORE_KEY);
     if (!raw) return emptyStore();
-    return { ...emptyStore(), ...JSON.parse(raw) } as Store;
+    return normalizeStore(JSON.parse(raw));
   } catch {
     return emptyStore();
   }
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRarity = (v: unknown): v is Rarity => typeof v === "string" && (RARITIES as string[]).includes(v);
+
+/** 壊れた・古い形式の保存データでも落ちないよう、項目ごとに検証して既定値で補う */
+function normalizeStore(data: unknown): Store {
+  const base = emptyStore();
+  if (!isObj(data)) return base;
+  const pulls = typeof data.pulls === "number" && Number.isFinite(data.pulls) && data.pulls >= 0 ? Math.floor(data.pulls) : 0;
+  const zukan: Store["zukan"] = {};
+  if (isObj(data.zukan)) {
+    for (const [k, v] of Object.entries(data.zukan)) if (isRarity(v)) zukan[k] = v;
+  }
+  const rarityCount = { ...base.rarityCount };
+  if (isObj(data.rarityCount)) {
+    for (const r of RARITIES) {
+      const v = data.rarityCount[r];
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0) rarityCount[r] = Math.floor(v);
+    }
+  }
+  const history = Array.isArray(data.history)
+    ? data.history
+        .filter((h): h is Store["history"][number] =>
+          isObj(h) && typeof h.code === "string" && isRarity(h.rarity) && typeof h.text === "string" && typeof h.at === "number")
+        .slice(0, 30)
+    : [];
+  return { pulls, zukan, rarityCount, history, muted: data.muted === true };
+}
+
 export function saveStore(s: Store) {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(s));
+    window.localStorage.setItem(STORE_KEY, JSON.stringify(s));
   } catch {
     /* プライベートモード等では保存できなくても動作は継続 */
   }
