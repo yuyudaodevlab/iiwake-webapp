@@ -1,7 +1,6 @@
 import { RARITY_META, type Verdict } from "./data";
 import type { Excuse, Tone } from "./engine";
 
-export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 export const HASHTAGS = ["言い訳ガチャ", "今日の言い訳"];
 
 export const VERDICT_META: Record<Verdict, { label: string; color: string; note: string }> = {
@@ -11,9 +10,18 @@ export const VERDICT_META: Record<Verdict, { label: string; color: string; note:
   legend: { label: "伝説", color: "#d4a017", note: "殿堂入り" },
 };
 
+/**
+ * 今開いているページのURL（クエリなし）。GitHub Pages のプロジェクトページ配下（/<repo>/）でも、
+ * ビルド時の設定に頼らず正しいベースパスになる。
+ */
+export function pageUrl(): string {
+  if (typeof window === "undefined") return "";
+  const path = window.location.pathname.replace(/index\.html$/, "");
+  return `${window.location.origin}${path.endsWith("/") ? path : `${path}/`}`;
+}
+
 export function shareUrl(ex: Excuse): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  return `${origin}${BASE_PATH}/?e=${encodeURIComponent(ex.code)}`;
+  return `${pageUrl()}?e=${encodeURIComponent(ex.code)}`;
 }
 
 export function shareText(ex: Excuse): string {
@@ -250,7 +258,7 @@ export async function renderShareCard(ex: Excuse, tone: Tone, fonts: { display: 
   ctx.fillText(HASHTAGS.map((h) => `#${h}`).join("  "), W / 2, 1225);
   ctx.fillStyle = "rgba(255,255,255,0.35)";
   ctx.font = `22px ${fonts.body}`;
-  const host = typeof window !== "undefined" ? `${window.location.host}${BASE_PATH}` : "";
+  const host = pageUrl().replace(/^https?:\/\//, "").replace(/\/$/, "");
   ctx.fillText(host, W / 2, 1268);
 
   return new Promise((resolve, reject) => cv.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));

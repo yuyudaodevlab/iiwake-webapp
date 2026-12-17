@@ -69,12 +69,14 @@ npm run build
 
 ## GitHub Pages へのデプロイ
 
-`.github/workflows/deploy.yml` が `main` への push で自動的にビルドし、デプロイします。
+`.github/workflows/nextjs.yml` が、`main` への push をきっかけに自動でビルドしてデプロイします。
 
 1. リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする
-2. `main` に push する（Actions タブから手動実行も可能）
+2. `main` に push する（Actions タブから手動で実行することもできます）
 
-プロジェクトページ（`https://<user>.github.io/<repo>/`）用のベースパスと OGP の絶対 URL は、ワークフロー内で `actions/configure-pages` の値から自動で設定されます（`NEXT_PUBLIC_BASE_PATH` / `NEXT_PUBLIC_SITE_URL`）。
+- **ベースパス**：プロジェクトページ（`https://<user>.github.io/<repo>/`）用のベースパスは、`actions/configure-pages` が設定します。
+- **シェア用リンク**：開いているページの URL から作るので、ビルド時の設定は不要です。
+- **OGP 画像の絶対 URL**：`NEXT_PUBLIC_SITE_URL` があればその値を使います。なければ、GitHub Actions が設定する `GITHUB_REPOSITORY` から自動で組み立てます。
 
 ---
 

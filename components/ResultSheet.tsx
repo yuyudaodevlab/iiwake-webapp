@@ -26,14 +26,16 @@ const TONES: { id: Tone; label: string }[] = [
 
 /** 経過時間ベースのタイプライター（重い端末でも所要時間が一定） */
 function useTypewriter(text: string, charsPerSec = 90) {
-  const [n, setN] = useState(0);
+  // 文字数を表示中のテキストと組で持ち、テキストが変わった瞬間は 0 文字として扱う
+  const [state, setState] = useState({ text, n: 0 });
+  const n = state.text === text ? state.n : 0;
   const total = Array.from(text).length;
   useEffect(() => {
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
       const v = Math.min(total, Math.floor(((now - start) / 1000) * charsPerSec));
-      setN(v);
+      setState({ text, n: v });
       if (v < total) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
